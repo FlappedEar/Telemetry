@@ -6,6 +6,7 @@ import 'package:telemetry_core/telemetry_core.dart';
 import 'package:test/test.dart';
 
 import '../support/circuit_vbo.dart';
+import '../support/fusion_pair.dart';
 
 void main() {
   late Directory directory;
@@ -326,5 +327,50 @@ void main() {
       expect(state['id'], matches(uuid));
       expect(state['savedRevision'], '1');
     }
+  });
+
+  // FET-305: before BetterDriver's coordinates were read, its VBO opened
+  // without latitude and longitude channels, and a day saved then stored that
+  // fingerprint. The same file still opens.
+  test('opens a BetterDriver recording saved before its GPS was read', () async {
+    final (vbo, _) = writeFusionPair(root, betterDriver: true);
+    final day = importDay([vbo]);
+    final path = p.join(root, 'day.fetproject');
+    final document = dayDocument(
+      eventId: newEventId(),
+      name: 'BetterDriver day',
+      runs: day.runs,
+      analysis: day.analysis,
+      projectPath: path,
+    );
+    final runs = (document['event'] as Map)['runs'] as List;
+    final source = (((runs.single as Map)['sources'] as Map)['telemetry'] as List).single as Map;
+    final fingerprint = (source['reference'] as Map)['fingerprint'] as Map;
+    final channels = fingerprint['channels'] as List;
+    const coordinates = {'lat', 'long', 'latitude', 'longitude'};
+    expect(
+      [for (final c in channels) (c as Map)['name']].where(coordinates.contains),
+      hasLength(2),
+    );
+    // As the parser before FET-305 fingerprinted it.
+    fingerprint['channels'] = [
+      for (final c in channels)
+        if (!coordinates.contains((c as Map)['name'])) c,
+    ];
+    await saveDayDocument(path, document);
+
+    final opened = openDay(path);
+    expect(opened.missing, isEmpty);
+    expect(opened.runs.single.run.sourcePath, vbo);
+
+    // Another recording's old fingerprint is still refused.
+    final elsewhere = Directory(p.join(root, 'other'))..createSync();
+    final (other, _) = writeFusionPair(
+      elsewhere.path,
+      betterDriver: true,
+      speeds: const [31, 27, 32, 25, 29, 31, 26, 33, 28, 30],
+    );
+    File(vbo).writeAsBytesSync(File(other).readAsBytesSync());
+    expect(openDay(path).missing.single.reason, 'The file found is a different recording.');
   });
 }
