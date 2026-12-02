@@ -19,7 +19,7 @@ final RegExp _timeName = RegExp(r'^(?:time|timestamp|utc.?time)$', caseSensitive
 final RegExp _asciiSpaceRun = RegExp(r'[\t\n\x0B\f\r ]+');
 final RegExp _metadataSeparator = RegExp('[:=]');
 final RegExp _createdPattern = RegExp(
-  r'^File created on (\d{2})/(\d{2})/(\d{4}) at (\d{2}):(\d{2}):(\d{2})$',
+  r'^File created on (\d{2})/(\d{2})/(\d{4}) (?:at|@) (\d{2}):(\d{2}):(\d{2})$',
 );
 
 /// A time of day that moves backward is read as the clock passing midnight
@@ -83,6 +83,7 @@ class _VboParse {
     final coordinates = resolveCoordinateEvidence(sections, cancelled);
     final raceChrono = coordinates.raceChrono;
     final centreDirection = coordinates.centreDirection;
+    final betterDriver = coordinates.betterDriver;
     final timingGates = <TimingGate>[];
     if (raceChrono && !centreDirection && timingLines.isNotEmpty) {
       warn(
@@ -358,10 +359,11 @@ class _VboParse {
     final startTime = checkedTime(origin ?? 0.0);
     metadata.remove('firstTimestampMilliseconds');
     metadata.remove('gpsLongitudeConvention');
-    if (centreDirection && coordinates.unit != null) {
+    if ((centreDirection || betterDriver) && coordinates.unit != null) {
       metadata['gpsLongitudeConvention'] = 'west-positive';
     }
-    if (raceChrono && originIsClock) {
+    // BetterDriver dates its file by the session's start, UTC (FET-305).
+    if ((raceChrono || betterDriver) && originIsClock) {
       final milliseconds = _firstTimestampMilliseconds(sections[''] ?? const [], startTime);
       if (milliseconds != null) {
         metadata['firstTimestampMilliseconds'] = milliseconds.toString();
@@ -481,7 +483,8 @@ class _VboParse {
 }
 
 /// Recording start as milliseconds since the Unix epoch, UTC, from exactly one
-/// `File created on dd/MM/yyyy at HH:mm:ss` line. The first sample's clock
+/// `File created on dd/MM/yyyy at HH:mm:ss` line (`@` for `at`, as Racelogic's
+/// own example and BetterDriver write it). The first sample's clock
 /// time gives the time of day; a start clock more than 12 hours before the
 /// creation time is taken to be on the next day.
 int? _firstTimestampMilliseconds(List<String> preamble, double startTime) {
