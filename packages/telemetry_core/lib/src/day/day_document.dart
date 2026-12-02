@@ -12,6 +12,8 @@ import '../intake/import_plan.dart';
 import '../intake/recording_source.dart';
 import '../operation.dart';
 import '../source_fingerprint.dart';
+import '../telemetry_session.dart';
+import '../vbo/vbo_coordinates.dart' show coordinateAxisForName;
 import 'compatibility.dart';
 import 'day_analysis.dart';
 import 'day_fusion.dart';
@@ -834,6 +836,26 @@ Map<String, Object?> readDayDocument(String path) {
   return fet.decodeFetproject(file.readAsBytesSync());
 }
 
+/// Whether [stored] is the fingerprint of the recording at [path], read as
+/// [telemetry]. A BetterDriver VBO saved before its coordinates were read
+/// (FET-305) was fingerprinted without its latitude and longitude channels,
+/// which the parser left out while they had no unit: that fingerprint still
+/// names the same recording.
+bool _sameFingerprint(Map<String, Object?> stored, String path, TelemetrySession telemetry) {
+  final json = fet.qtCompactJson(stored);
+  final current = telemetryFingerprint(path, telemetry);
+  if (json == fet.qtCompactJson(current)) return true;
+  if (telemetry.metadata['gpsCoordinateEvidence'] != 'betterdriver') return false;
+  final withoutCoordinates = {
+    ...current,
+    'channels': [
+      for (final channel in current['channels']! as List)
+        if (coordinateAxisForName((channel as Map)['name'] as String) == null) channel,
+    ],
+  };
+  return json == fet.qtCompactJson(withoutCoordinates);
+}
+
 /// The content SHA-256 a document source asserts: its `contentSha256`, or a
 /// legacy import's digest while its fingerprint still matches. Empty when it
 /// asserts none (Overlays' `sourceContentRevision`).
@@ -944,8 +966,7 @@ OpenedDay openDayDocument(
       if (expected.isNotEmpty && expected != loaded!.contentSha256) {
         problem = 'The file found is a different recording.';
       } else if (storedFingerprint.isNotEmpty &&
-          fet.qtCompactJson(storedFingerprint) !=
-              fet.qtCompactJson(telemetryFingerprint(file, loaded!.telemetry))) {
+          !_sameFingerprint(storedFingerprint, file, loaded!.telemetry)) {
         problem = 'The file found is a different recording.';
       }
     }

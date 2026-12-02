@@ -132,6 +132,30 @@ void main() {
     expect(findCircuit(start, listed)?.name, 'East');
   });
 
+  test('names the route of a BetterDriver VBO at its real place, with its laps (FET-305)', () {
+    // The same drive as BetterDriver exports it (Racelogic's format, longitude
+    // west-positive, the gate by its two ends): laps, the right place and the
+    // start date, so a later change that mirrors only RaceChrono's files fails.
+    final folder = Directory.systemTemp.createTempSync('circuits');
+    addTearDown(() => folder.deleteSync(recursive: true));
+    final (vbo, _) = writeFusionPair(folder.path, betterDriver: true);
+    final session = parseVboFile(vbo);
+    expect(session.warnings, isEmpty);
+    expect(session.metadata['gpsCoordinateEvidence'], 'betterdriver');
+    expect(session.metadata['gpsLongitudeConvention'], 'west-positive');
+    expect(session.metadata['firstTimestampMilliseconds'], fusionPairOrigin.toString());
+    final laps = deriveSourceLapSession(session);
+    expect(laps.timedLaps.length, greaterThanOrEqualTo(9));
+    final inference = inferTrack(laps, longitudeIsWestPositive: true);
+    final start = inference.route!.origin;
+    expect(start.longitudeDegrees, closeTo(21.0, 0.01));
+    final listed = [
+      Circuit(id: 'east', name: 'East', centre: const GeoCoordinate(52.0, 21.0)),
+      Circuit(id: 'west', name: 'West', centre: const GeoCoordinate(52.0, -21.0)),
+    ];
+    expect(findCircuit(start, listed)?.name, 'East');
+  });
+
   test('the shipped list is a list this version reads', () {
     final file = File('../../assets/circuits/circuits.json');
     final list = decodeCircuitList(file.readAsStringSync());
